@@ -1,0 +1,34 @@
+﻿# Python environment
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Private data
+resumes/
+reports/
+
+# Secrets
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+
+# Backups
+app_backup*.py
+app_before_*.py
+job_analyzer_backup.py
+matcher_backup.py
+resume_parser_backup.py
+
+# Temporary files
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
+
+# Development and backup scripts
+*_backup*.py
+*backup*.py
+apply_ui_improvements.py
