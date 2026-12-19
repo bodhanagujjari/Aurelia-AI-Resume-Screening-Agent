@@ -1,4 +1,5 @@
 import csv
+import hashlib
 import io
 import json
 import os
@@ -12,10 +13,17 @@ from pypdf import PdfReader
 from resume_parser import extract_candidate_details
 
 from src.resume_agent.analysis.jd_analyzer import analyze_job_description
+from src.resume_agent.analysis.gemini_jd_analyzer import analyze_job_description_with_gemini
 from src.resume_agent.evaluation.candidate_evaluator import evaluate_candidate
 from src.resume_agent.parsing.pdf_parser import extract_text_from_pdf
 from src.resume_agent.security.pii_redactor import redact_personal_information
 from src.resume_agent.security.content_security import scan_resume_content
+from src.resume_agent.reporting.report_generator import (
+    generate_candidate_pdf,
+    generate_candidate_docx,
+    generate_screening_pdf,
+    generate_screening_docx,
+)
 
 
 # ============================================================
@@ -322,6 +330,38 @@ if "screening_job_title" not in st.session_state:
 
 if "screening_job_description" not in st.session_state:
     st.session_state["screening_job_description"] = ""
+
+
+if "jd_analysis" not in st.session_state:
+    st.session_state["jd_analysis"] = None
+
+if "jd_gemini_result" not in st.session_state:
+    st.session_state["jd_gemini_result"] = None
+
+if "jd_analysis_fingerprint" not in st.session_state:
+    st.session_state["jd_analysis_fingerprint"] = ""
+
+if "jd_analysis_source" not in st.session_state:
+    st.session_state["jd_analysis_source"] = ""
+
+if "jd_analysis_engine" not in st.session_state:
+    st.session_state["jd_analysis_engine"] = "Gemini AI"
+
+# Persistent inputs: these are separate from page-specific widgets.
+if "saved_jd_text" not in st.session_state:
+    st.session_state["saved_jd_text"] = ""
+
+if "saved_jd_source" not in st.session_state:
+    st.session_state["saved_jd_source"] = ""
+
+if "saved_jd_filename" not in st.session_state:
+    st.session_state["saved_jd_filename"] = ""
+
+if "saved_resume_files" not in st.session_state:
+    st.session_state["saved_resume_files"] = []
+
+if "jd_requirements_reviewed" not in st.session_state:
+    st.session_state["jd_requirements_reviewed"] = False
 
 
 # ============================================================
@@ -949,6 +989,14 @@ elif page == "New Screening":
 
     st.markdown("### Step 1: Add the Job Description")
 
+    # Streamlit may clear widget values when another page is opened.
+    # Restore pasted JD text before creating the text-area widget.
+    if (
+        "jd_text" not in st.session_state
+        and st.session_state["saved_jd_source"] == "pasted"
+    ):
+        st.session_state["jd_text"] = st.session_state["saved_jd_text"]
+
     jd_file = st.file_uploader(
         "Upload a JD file (PDF, DOCX or TXT)",
         type=["pdf", "docx", "txt"],
@@ -973,6 +1021,10 @@ elif page == "New Screening":
         try:
             job_description = extract_uploaded_jd(jd_file)
 
+            st.session_state["saved_jd_text"] = job_description
+            st.session_state["saved_jd_source"] = "uploaded"
+            st.session_state["saved_jd_filename"] = jd_file.name
+
             if job_description_input.strip():
                 st.info(
                     "The uploaded JD will be used. "
@@ -982,79 +1034,207 @@ elif page == "New Screening":
         except Exception as error:
             st.error(f"Could not read the JD file: {error}")
 
-    else:
+    elif job_description_input.strip():
         job_description = job_description_input
 
-    job_analysis = None
+        st.session_state["saved_jd_text"] = job_description
+        st.session_state["saved_jd_source"] = "pasted"
+        st.session_state["saved_jd_filename"] = ""
+
+    else:
+        # Reuse the extracted text if the JD file uploader was cleared
+        # when the user navigated to another page.
+        job_description = st.session_state["saved_jd_text"]
+
+        if (
+            job_description.strip()
+            and st.session_state["saved_jd_source"] == "uploaded"
+        ):
+            st.info(
+                "Previously uploaded job description restored: "
+                f"{st.session_state['saved_jd_filename']}"
+            )
+
+    current_fingerprint = (
+        hashlib.sha256(job_description.encode("utf-8")).hexdigest()
+        if job_description.strip()
+        else ""
+    )
+
+    if current_fingerprint != st.session_state["jd_analysis_fingerprint"]:
+        st.session_state["jd_analysis"] = None
+        st.session_state["jd_gemini_result"] = None
+        st.session_state["jd_analysis_source"] = ""
+        st.session_state["jd_analysis_fingerprint"] = current_fingerprint
+        st.session_state["jd_requirements_reviewed"] = False
+        st.session_state.pop("jd_requirements_reviewed_checkbox", None)
+
+    st.radio(
+        "Choose JD Analysis Engine",
+        options=["Gemini AI", "Rule-based (offline)"],
+        key="jd_analysis_engine",
+        horizontal=True
+    )
+
+    selected_engine = st.session_state["jd_analysis_engine"]
+
+    if (
+        st.session_state["jd_analysis"] is not None
+        and st.session_state["jd_analysis_source"] != selected_engine
+    ):
+        st.session_state["jd_requirements_reviewed"] = False
+        st.session_state.pop("jd_requirements_reviewed_checkbox", None)
 
     if job_description.strip():
 
-        try:
-            job_analysis = analyze_job_description(job_description)
+        if st.button("Analyze Job Description", type="primary"):
+            try:
+                with st.spinner("Analyzing the job description..."):
 
-            st.success("Job description analysed successfully.")
+                    if selected_engine == "Gemini AI":
+                        gemini_result = analyze_job_description_with_gemini(
+                            job_description
+                        )
+                        st.session_state["jd_gemini_result"] = gemini_result
+                        st.session_state["jd_analysis"] = gemini_result.analysis
 
-            col1, col2, col3 = st.columns(3)
+                    else:
+                        st.session_state["jd_analysis"] = (
+                            analyze_job_description(job_description)
+                        )
+                        st.session_state["jd_gemini_result"] = None
 
-            col1.metric(
-                "Job Title",
-                job_analysis.job_title or "Not specified"
-            )
+                    st.session_state["jd_analysis_source"] = selected_engine
+                    st.session_state["jd_analysis_fingerprint"] = current_fingerprint
+                    st.session_state["jd_requirements_reviewed"] = False
+                    st.session_state.pop("jd_requirements_reviewed_checkbox", None)
 
-            col2.metric(
-                "Required Skills",
-                len(job_analysis.required_skills)
-            )
-
-            col3.metric(
-                "Preferred Skills",
-                len(job_analysis.preferred_skills)
-            )
-
-            with st.expander("Review Extracted Job Requirements"):
-
-                st.markdown("**Required Skills**")
-
-                st.write(
-                    ", ".join(
-                        item.skill_name
-                        for item in job_analysis.required_skills
-                    ) or "None detected"
-                )
-
-                st.markdown("**Preferred Skills**")
-
-                st.write(
-                    ", ".join(
-                        item.skill_name
-                        for item in job_analysis.preferred_skills
-                    ) or "None detected"
-                )
-
-                st.markdown("**Minimum Experience**")
-
-                st.write(
-                    f"{job_analysis.minimum_experience_years} years"
-                    if job_analysis.minimum_experience_years is not None
-                    else "Not detected"
-                )
-
-                st.markdown("**Education Requirements**")
-                st.write(
-                    job_analysis.education_requirements or "Not detected"
-                )
-
-                st.markdown("**Responsibilities**")
-                st.write(
-                    job_analysis.responsibilities or "Not detected"
-                )
-
-        except Exception as error:
-            st.error(f"JD analysis failed: {error}")
-            job_analysis = None
+            except Exception as error:
+                st.session_state["jd_analysis"] = None
+                st.session_state["jd_gemini_result"] = None
+                st.session_state["jd_analysis_source"] = ""
+                st.session_state["jd_requirements_reviewed"] = False
+                st.session_state.pop("jd_requirements_reviewed_checkbox", None)
+                st.error(f"JD analysis failed: {error}")
 
     else:
         st.info("Upload or paste a job description to continue.")
+
+    job_analysis = None
+
+    if (
+        st.session_state["jd_analysis"] is not None
+        and st.session_state["jd_analysis_source"] == selected_engine
+        and st.session_state["jd_analysis_fingerprint"] == current_fingerprint
+    ):
+        job_analysis = st.session_state["jd_analysis"]
+
+        st.success(
+            f"Job description analyzed using {selected_engine}."
+        )
+
+        col1, col2, col3 = st.columns(3)
+
+        col1.metric(
+            "Job Title",
+            job_analysis.job_title or "Not specified"
+        )
+
+        col2.metric(
+            "Required Skills",
+            len(job_analysis.required_skills)
+        )
+
+        col3.metric(
+            "Preferred Skills",
+            len(job_analysis.preferred_skills)
+        )
+
+        with st.expander("Review Extracted Job Requirements", expanded=True):
+
+            st.markdown("**Required Skills**")
+            st.write(
+                ", ".join(
+                    item.skill_name
+                    for item in job_analysis.required_skills
+                ) or "None detected"
+            )
+
+            st.markdown("**Preferred Skills**")
+            st.write(
+                ", ".join(
+                    item.skill_name
+                    for item in job_analysis.preferred_skills
+                ) or "None detected"
+            )
+
+            st.markdown("**Minimum Experience**")
+            st.write(
+                f"{job_analysis.minimum_experience_years} years"
+                if job_analysis.minimum_experience_years is not None
+                else "Not detected"
+            )
+
+            st.markdown("**Education Requirements**")
+            st.write(
+                job_analysis.education_requirements or "Not detected"
+            )
+
+            st.markdown("**Responsibilities**")
+            st.write(
+                job_analysis.responsibilities or "Not detected"
+            )
+
+            qualifications = getattr(job_analysis, "qualifications", None)
+            if qualifications:
+                st.markdown("**Qualifications**")
+                st.write(qualifications)
+
+        gemini_result = st.session_state["jd_gemini_result"]
+
+        if selected_engine == "Gemini AI" and gemini_result is not None:
+
+            st.caption(f"Gemini model: {gemini_result.model_name}")
+
+            if gemini_result.warnings:
+                st.warning("The analyzer reported items requiring attention.")
+                for warning in gemini_result.warnings:
+                    st.write(f"- {warning}")
+
+            if gemini_result.uncertain_requirements:
+                with st.expander("Ambiguous requirements — human review"):
+
+                    st.info(
+                        "These requirements are shown for review only. "
+                        "They are not included in candidate scoring."
+                    )
+
+                    for item in gemini_result.uncertain_requirements:
+                        st.markdown(f"**{item.text}**")
+                        st.caption(f"Evidence: {item.evidence}")
+                        st.caption(
+                            f"Model-reported confidence: "
+                            f"{item.confidence:.0%}"
+                        )
+
+        if "jd_requirements_reviewed_checkbox" not in st.session_state:
+            st.session_state["jd_requirements_reviewed_checkbox"] = (
+                st.session_state["jd_requirements_reviewed"]
+            )
+
+        reviewed_value = st.checkbox(
+            "I have reviewed the extracted job requirements and confirm "
+            "they are suitable for this screening.",
+            key="jd_requirements_reviewed_checkbox"
+        )
+
+        st.session_state["jd_requirements_reviewed"] = bool(reviewed_value)
+
+    else:
+        st.info(
+            "Analyze the job description using the selected engine "
+            "before uploading resumes for screening."
+        )
 
     st.divider()
 
@@ -1067,14 +1247,41 @@ elif page == "New Screening":
         key="resume_files"
     )
 
+    # Save each uploaded file's bytes outside the widget state.
+    saved_files = st.session_state["saved_resume_files"]
+    existing_hashes = {
+        item["sha256"] for item in saved_files
+    }
+
     if uploaded_resumes:
+        for uploaded_file in uploaded_resumes:
+            file_bytes = uploaded_file.getvalue()
+            file_hash = hashlib.sha256(file_bytes).hexdigest()
+
+            if file_hash not in existing_hashes:
+                saved_files.append({
+                    "name": uploaded_file.name,
+                    "data": file_bytes,
+                    "sha256": file_hash
+                })
+                existing_hashes.add(file_hash)
+
+    # Reconstruct file-like objects for the existing screening function.
+    uploaded_resumes_for_screening = []
+
+    for item in st.session_state["saved_resume_files"]:
+        restored_file = io.BytesIO(item["data"])
+        restored_file.name = item["name"]
+        uploaded_resumes_for_screening.append(restored_file)
+
+    if uploaded_resumes_for_screening:
         st.success(
-            f"{len(uploaded_resumes)} resume(s) ready for screening."
+            f"{len(uploaded_resumes_for_screening)} resume(s) ready for screening."
         )
 
-        with st.expander("View uploaded filenames"):
-            for file in uploaded_resumes:
-                st.write(f"• {file.name}")
+        with st.expander("View saved resume filenames"):
+            for file in uploaded_resumes_for_screening:
+                st.write(f"- {file.name}")
 
     st.caption(
         "You can select multiple files in one upload. "
@@ -1086,10 +1293,14 @@ elif page == "New Screening":
 
     st.markdown("### Step 3: Start Screening")
 
+    requirements_reviewed = (
+        st.session_state.get("jd_requirements_reviewed", False)
+    )
+
     can_screen = (
         job_analysis is not None
-        and uploaded_resumes is not None
-        and len(uploaded_resumes) > 0
+        and requirements_reviewed
+        and len(uploaded_resumes_for_screening) > 0
     )
 
     if st.button(
@@ -1104,9 +1315,9 @@ elif page == "New Screening":
         progress = st.progress(0)
         status_message = st.empty()
 
-        total = len(uploaded_resumes)
+        total = len(uploaded_resumes_for_screening)
 
-        for index, uploaded_file in enumerate(uploaded_resumes):
+        for index, uploaded_file in enumerate(uploaded_resumes_for_screening):
 
             candidate_id = f"CAND-{index + 1:03d}"
 
@@ -1394,25 +1605,56 @@ elif page == "Reports":
         c2.metric("Processed", len(successful))
         c3.metric("Failed", len(failed))
 
-        st.markdown("### Export Options")
+        full_report = get_full_report(results)
+        job_title = full_report.get("job_title", "Not specified")
 
+        st.markdown("### Recruiter-Friendly Reports")
         st.write(
-            "Download the results of your latest screening "
-            "for further recruiter review."
+            "Download readable reports explaining the screening results, "
+            "candidate evidence, score breakdowns, and areas requiring "
+            "human review."
+        )
+
+        col_pdf, col_word = st.columns(2)
+
+        with col_pdf:
+            st.download_button(
+                "Download Complete Screening Report (PDF)",
+                data=generate_screening_pdf(full_report),
+                file_name="aurelia_complete_screening_report.pdf",
+                mime="application/pdf",
+                key="complete_screening_pdf",
+                width="stretch",
+            )
+
+        with col_word:
+            st.download_button(
+                "Download Complete Screening Report (Word)",
+                data=generate_screening_docx(full_report),
+                file_name="aurelia_complete_screening_report.docx",
+                mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                key="complete_screening_docx",
+                width="stretch",
+            )
+
+        st.divider()
+        st.markdown("### Data Exports")
+        st.write(
+            "CSV is suitable for spreadsheets. JSON contains structured "
+            "screening data for technical use."
         )
 
         st.download_button(
-            "Download Complete Screening Report (CSV)",
+            "Download Screening Data (CSV)",
             data=get_report_csv(results),
             file_name="candidate_screening_report.csv",
             mime="text/csv",
-            width="stretch"
+            key="screening_csv",
+            width="stretch",
         )
 
-        full_report = get_full_report(results)
-
         st.download_button(
-            "Download Complete Structured Report (JSON)",
+            "Download Structured Report (JSON)",
             data=json.dumps(
                 full_report,
                 indent=2,
@@ -1420,37 +1662,75 @@ elif page == "Reports":
             ).encode("utf-8"),
             file_name="complete_screening_report.json",
             mime="application/json",
-            width="stretch"
+            key="screening_json",
+            width="stretch",
         )
 
         st.divider()
-
         st.markdown("### Individual Candidate Reports")
 
-        for result in successful:
-
-            individual_report = {
-                "candidate_id": result["candidate_id"],
-                "resume": result["resume_name"],
-                "profile": result["profile"],
-                "evaluation_report": result["report"]
-            }
-
-            report_json = json.dumps(
-                individual_report,
-                indent=2,
-                ensure_ascii=False
+        if successful:
+            st.caption(
+                "Each candidate report contains their evaluation details "
+                "and evidence for recruiter review."
             )
 
-            st.download_button(
-                f"Download {result['candidate_id']} — "
-                f"{get_candidate_name(result)}",
-                data=report_json.encode("utf-8"),
-                file_name=f"{result['candidate_id']}_report.json",
-                mime="application/json",
-                key=f"report_page_{result['candidate_id']}",
-                width="stretch"
-            )
+            for result in successful:
+
+                candidate_id = result["candidate_id"]
+                candidate_name = get_candidate_name(result)
+
+                st.markdown(f"**{candidate_id} - {candidate_name}**")
+
+                col_pdf, col_word, col_json = st.columns(3)
+
+                with col_pdf:
+                    st.download_button(
+                        "Download PDF",
+                        data=generate_candidate_pdf(result, job_title),
+                        file_name=f"{candidate_id}_report.pdf",
+                        mime="application/pdf",
+                        key=f"candidate_pdf_{candidate_id}",
+                        width="stretch",
+                    )
+
+                with col_word:
+                    st.download_button(
+                        "Download Word",
+                        data=generate_candidate_docx(result, job_title),
+                        file_name=f"{candidate_id}_report.docx",
+                        mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                        key=f"candidate_docx_{candidate_id}",
+                        width="stretch",
+                    )
+
+                individual_report = {
+                    "candidate_id": candidate_id,
+                    "resume": result["resume_name"],
+                    "profile": result["profile"],
+                    "evaluation_report": result["report"]
+                }
+
+                report_json = json.dumps(
+                    individual_report,
+                    indent=2,
+                    ensure_ascii=False
+                )
+
+                with col_json:
+                    st.download_button(
+                        "Download JSON",
+                        data=report_json.encode("utf-8"),
+                        file_name=f"{candidate_id}_report.json",
+                        mime="application/json",
+                        key=f"candidate_json_{candidate_id}",
+                        width="stretch",
+                    )
+
+                st.divider()
+
+        else:
+            st.info("No successfully processed candidates are available for individual reports.")
 
         if failed:
             st.markdown("### Processing Errors")

@@ -32,3 +32,13 @@ Thumbs.db
 *_backup*.py
 *backup*.py
 apply_ui_improvements.py
+
+# Additional local backups and one-time helper scripts
+*.bak
+*_backup*.py
+*backup*.py
+*_before_*.py
+fix_integration_script.py
+fix_session_persistence.py
+integrate_gemini_app.py
+update_gemini_model.py
