@@ -13,7 +13,7 @@ from pypdf import PdfReader
 from resume_parser import extract_candidate_details
 
 from src.resume_agent.analysis.jd_analyzer import analyze_job_description
-from src.resume_agent.analysis.gemini_jd_analyzer import analyze_job_description_with_gemini
+from src.resume_agent.analysis.jd_analysis_service import analyze_job_description_with_fallback
 from src.resume_agent.evaluation.candidate_evaluator import evaluate_candidate
 from src.resume_agent.parsing.pdf_parser import extract_text_from_pdf
 from src.resume_agent.security.pii_redactor import redact_personal_information
@@ -343,6 +343,12 @@ if "jd_analysis_fingerprint" not in st.session_state:
 
 if "jd_analysis_source" not in st.session_state:
     st.session_state["jd_analysis_source"] = ""
+
+if "jd_analysis_method" not in st.session_state:
+    st.session_state["jd_analysis_method"] = ""
+
+if "jd_analysis_fallback_warning" not in st.session_state:
+    st.session_state["jd_analysis_fallback_warning"] = ""
 
 if "jd_analysis_engine" not in st.session_state:
     st.session_state["jd_analysis_engine"] = "Gemini AI"
@@ -1065,6 +1071,8 @@ elif page == "New Screening":
         st.session_state["jd_analysis"] = None
         st.session_state["jd_gemini_result"] = None
         st.session_state["jd_analysis_source"] = ""
+        st.session_state["jd_analysis_method"] = ""
+        st.session_state["jd_analysis_fallback_warning"] = ""
         st.session_state["jd_analysis_fingerprint"] = current_fingerprint
         st.session_state["jd_requirements_reviewed"] = False
         st.session_state.pop("jd_requirements_reviewed_checkbox", None)
@@ -1091,19 +1099,20 @@ elif page == "New Screening":
             try:
                 with st.spinner("Analyzing the job description..."):
 
-                    if selected_engine == "Gemini AI":
-                        gemini_result = analyze_job_description_with_gemini(
-                            job_description
-                        )
-                        st.session_state["jd_gemini_result"] = gemini_result
-                        st.session_state["jd_analysis"] = gemini_result.analysis
+                    outcome = analyze_job_description_with_fallback(
+                        job_description,
+                        selected_engine,
+                    )
 
-                    else:
-                        st.session_state["jd_analysis"] = (
-                            analyze_job_description(job_description)
-                        )
-                        st.session_state["jd_gemini_result"] = None
+                    st.session_state["jd_analysis"] = outcome.analysis
+                    st.session_state["jd_gemini_result"] = outcome.gemini_result
+                    st.session_state["jd_analysis_method"] = outcome.method
+                    st.session_state["jd_analysis_fallback_warning"] = (
+                        outcome.warning
+                    )
 
+                    # Store the selected engine for Streamlit's validation.
+                    # The actual method is stored separately above.
                     st.session_state["jd_analysis_source"] = selected_engine
                     st.session_state["jd_analysis_fingerprint"] = current_fingerprint
                     st.session_state["jd_requirements_reviewed"] = False
@@ -1113,6 +1122,8 @@ elif page == "New Screening":
                 st.session_state["jd_analysis"] = None
                 st.session_state["jd_gemini_result"] = None
                 st.session_state["jd_analysis_source"] = ""
+                st.session_state["jd_analysis_method"] = ""
+                st.session_state["jd_analysis_fallback_warning"] = ""
                 st.session_state["jd_requirements_reviewed"] = False
                 st.session_state.pop("jd_requirements_reviewed_checkbox", None)
                 st.error(f"JD analysis failed: {error}")
@@ -1129,9 +1140,16 @@ elif page == "New Screening":
     ):
         job_analysis = st.session_state["jd_analysis"]
 
-        st.success(
-            f"Job description analyzed using {selected_engine}."
+        analysis_method = (
+            st.session_state["jd_analysis_method"] or selected_engine
         )
+        st.success(
+            f"Job description analyzed using {analysis_method}."
+        )
+
+        fallback_warning = st.session_state["jd_analysis_fallback_warning"]
+        if fallback_warning:
+            st.warning(fallback_warning)
 
         col1, col2, col3 = st.columns(3)
 
