@@ -293,11 +293,6 @@ def _experience_assessment(
         ):
             return True
 
-        # Compare the experience statement with the job title.
-        if title_terms:
-            title_overlap = len(line_terms & title_terms) / len(title_terms)
-            if title_overlap >= 0.5:
-                return True
 
         # Compare with each individual job responsibility.
         for required_terms in responsibility_terms:
@@ -436,7 +431,7 @@ def _project_assessment(
 
     job_text = " ".join(
         [
-            job_analysis.job_title,
+
             *[
                 item.skill_name
                 for item in job_analysis.required_skills
@@ -597,7 +592,7 @@ def _certification_assessment(
     job_terms = _tokens(
         " ".join(
             [
-                job_analysis.job_title,
+
                 *[
                     item.skill_name
                     for item in job_analysis.required_skills

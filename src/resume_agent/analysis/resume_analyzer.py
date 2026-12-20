@@ -73,13 +73,7 @@ def _normalize_heading(line: str) -> str:
 
 
 def extract_experience_statements(text: str) -> list[str]:
-    """
-    Extract experience-section content and stated experience durations.
-
-    Section content is collected until another recognized section heading.
-    Duration statements are also captured when they appear elsewhere,
-    such as in a resume headline.
-    """
+    """Extract statements only from recognized experience sections."""
 
     if not isinstance(text, str):
         raise TypeError("Resume text must be a string.")
@@ -106,46 +100,45 @@ def extract_experience_statements(text: str) -> list[str]:
         if inside_experience:
             experience_lines.append(cleaned)
 
-    # Capture stated duration even when it appears in the resume headline.
-    duration_pattern = (
-        r"\b\d+(?:\.\d+)?\s*\+?\s*(?:years?|yrs?)\b"
-    )
-
-    for line in text.splitlines():
-        cleaned = line.strip()
-
-        if (
-            cleaned
-            and re.search(duration_pattern, cleaned, re.IGNORECASE)
-            and cleaned not in experience_lines
-        ):
-            experience_lines.append(cleaned)
-
     return experience_lines
 
 
 def extract_project_statements(text: str) -> list[str]:
-    """Find project-related statements."""
+    """Extract statements only from recognized project sections."""
 
     if not isinstance(text, str):
         raise TypeError("Resume text must be a string.")
 
-    project_lines = []
+    project_headings = {
+        "projects",
+        "academic projects",
+        "personal projects",
+        "key projects",
+        "selected projects",
+        "project experience",
+    }
 
-    keywords = [
-        "project",
-        "developed",
-        "implemented",
-        "built",
-        "designed",
-        "created",
-        "deployed"
-    ]
+    project_lines = []
+    inside_projects = False
 
     for line in text.splitlines():
-        if any(word in line.casefold() for word in keywords):
-            if line.strip():
-                project_lines.append(line.strip())
+        cleaned = line.strip()
+
+        if not cleaned:
+            continue
+
+        heading = _normalize_heading(cleaned)
+
+        if heading in project_headings:
+            inside_projects = True
+            continue
+
+        if heading in ALL_SECTION_HEADINGS:
+            inside_projects = False
+            continue
+
+        if inside_projects:
+            project_lines.append(cleaned)
 
     return project_lines
 
