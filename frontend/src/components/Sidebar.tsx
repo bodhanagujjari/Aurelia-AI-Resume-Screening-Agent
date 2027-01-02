@@ -10,6 +10,7 @@ import {
   Sparkles,
   Users,
   ChevronDown,
+  BarChart3,
 } from "lucide-react";
 
 interface SidebarProps {
@@ -21,6 +22,7 @@ const navigation = [
   { label: "Job openings", icon: BriefcaseBusiness, href: "/jobs" },
   { label: "Screenings", icon: FileCheck2, href: "/screenings" },
   { label: "Candidates", icon: Users, href: "/candidates" },
+  { label: "Results & Comparison", icon: BarChart3, href: "/results" },
   { label: "Reports", icon: FileText, href: "/reports" },
 ];
 
