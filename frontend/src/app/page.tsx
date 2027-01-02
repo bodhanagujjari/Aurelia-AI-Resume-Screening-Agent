@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import Sidebar from "../components/Sidebar";
 
 import {
@@ -137,6 +138,10 @@ function StatusBadge({
 }
 
 export default function Home() {
+  const router = useRouter();
+
+  const [authChecked, setAuthChecked] = useState(false);
+
   const [summary, setSummary] =
     useState<DashboardSummary>(initialSummary);
 
@@ -154,9 +159,7 @@ export default function Home() {
       const token = getAccessToken();
 
       if (!token) {
-        setError("Please sign in to view your recruitment dashboard.");
-        setSummary(initialSummary);
-        setRecentScreenings([]);
+        router.replace("/login");
         return;
       }
 
@@ -187,13 +190,15 @@ export default function Home() {
         })
       );
 
-      const mappedScreenings: RecentScreening[] = screeningResults.map(
-        (result, index) => {
+      const mappedScreenings: RecentScreening[] =
+        screeningResults.map((result, index) => {
           const job = jobsWithScreenings[index];
 
           if (result.status === "fulfilled") {
             const { status } = result.value;
-            const displayStatus = getScreeningDisplayStatus(status.status);
+            const displayStatus = getScreeningDisplayStatus(
+              status.status
+            );
 
             return {
               id: status.screening_id,
@@ -215,8 +220,7 @@ export default function Home() {
             color: "amber",
             progress: 0,
           };
-        }
-      );
+        });
 
       setRecentScreenings(mappedScreenings);
     } catch (err) {
@@ -228,15 +232,24 @@ export default function Home() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [router]);
 
+  // Authentication check before displaying dashboard.
   useEffect(() => {
+    const token = getAccessToken();
+
+    if (!token) {
+      router.replace("/login");
+      return;
+    }
+
     const timeoutId = window.setTimeout(() => {
+      setAuthChecked(true);
       void loadDashboard();
     }, 0);
 
     return () => window.clearTimeout(timeoutId);
-  }, [loadDashboard]);
+  }, [router, loadDashboard]);
 
   const stats = [
     {
@@ -287,7 +300,7 @@ export default function Home() {
       color: "bg-slate-400",
     },
     {
-      label: "Processed / not awaiting review",
+      label: "Not awaiting review",
       count: processed,
       color: "bg-blue-500",
     },
@@ -297,6 +310,17 @@ export default function Home() {
       color: "bg-amber-500",
     },
   ];
+
+  // Do not render dashboard until authentication is verified.
+  if (!authChecked) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#F7F8FA]">
+        <p className="text-sm text-slate-500">
+          Checking authentication...
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#F7F8FA] text-slate-800">
@@ -386,24 +410,13 @@ export default function Home() {
             <div className="flex flex-col gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 sm:flex-row sm:items-center sm:justify-between">
               <p>{error}</p>
 
-              <div className="flex items-center gap-3">
-                {!getAccessToken() && (
-                  <Link
-                    href="/login"
-                    className="font-semibold underline"
-                  >
-                    Sign in
-                  </Link>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => void loadDashboard()}
-                  className="font-semibold underline"
-                >
-                  Try again
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => void loadDashboard()}
+                className="font-semibold underline"
+              >
+                Try again
+              </button>
             </div>
           )}
 
