@@ -1,0 +1,29 @@
+Role: DevOps Engineer
+Department: Cloud Platform & Infrastructure
+
+Job Overview:
+We are looking for a DevOps Engineer with 3+ years of experience building, automating, and operating reliable cloud infrastructure on AWS.
+
+Required Skills:
+- AWS (EC2, EKS, IAM, S3, VPC)
+- Kubernetes and Helm deployments
+- Docker containerization
+- Terraform / Infrastructure as Code (IaC)
+- CI/CD pipelines using Jenkins or GitHub Actions
+- Linux administration and Bash scripting
+
+Preferred / Nice to Have:
+- Prometheus and Grafana observability
+- ArgoCD / GitOps workflows
+- DevSecOps and secrets management (Vault)
+
+Key Responsibilities:
+- Design and maintain scalable AWS infrastructure using Terraform.
+- Manage Kubernetes clusters, container deployments, and Helm releases.
+- Build and optimize automated CI/CD pipelines with Jenkins and Docker.
+- Implement monitoring, alerting, and observability dashboards with Prometheus and Grafana.
+- Partner with engineering teams to improve system reliability and incident response.
+
+Qualifications & Certifications:
+- Bachelor's degree in Computer Science, Engineering, or equivalent practical experience.
+- AWS Certified Solutions Architect or CKA certification is a plus.

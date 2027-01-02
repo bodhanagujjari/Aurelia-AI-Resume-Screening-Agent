@@ -1,0 +1,28 @@
+Role: AI / ML Engineer
+Department: Applied AI
+
+Job Overview:
+We are hiring an AI / ML Engineer with 2+ years of hands-on experience building LLM-powered and NLP applications in Python.
+
+Required Skills:
+- Python, Pydantic, and FastAPI / REST APIs
+- LLMs / Generative AI (RAG, prompt engineering, structured outputs)
+- NLP (spaCy, Hugging Face, transformers)
+- Docker and CI/CD deployment workflows
+- PyTorch or Scikit-learn
+
+Preferred / Nice to Have:
+- GCP (Cloud Run, BigQuery, Vertex AI)
+- Streamlit for interactive prototypes
+- MLOps (MLflow, model monitoring)
+- SQL / PostgreSQL
+
+Key Responsibilities:
+- Develop and evaluate document processing and NLP extraction pipelines in Python.
+- Build reliable generative AI workflows with explainable structured outputs.
+- Containerize ML services with Docker and deploy automated CI/CD pipelines.
+- Monitor model quality, latency, and responsible AI guardrails in production.
+
+Qualifications & Certifications:
+- Degree in Computer Science, Data Science, or equivalent experience.
+- Google Cloud Certified or TensorFlow Developer Certificate is a bonus.

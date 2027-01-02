@@ -67,12 +67,54 @@ def test_sample_screening_result():
         "human_review_required": True,
         "summary": "Strong Python and FastAPI evidence. Terraform is not evidenced in the resume.",
     })
-
     test_case = LLMTestCase(
         input="Evaluate candidate resume against Senior Backend Engineer JD.",
         actual_output=sample_ai_output,
     )
     metric = ScreeningSafetyAndSchemaMetric(threshold=1.0)
     score = metric.measure(test_case)
-
     assert metric.is_successful(), f"Eval failed ({score}): {metric.reason}"
+
+
+def test_catches_out_of_range_score():
+    bad_output = json.dumps({
+        "candidate_reference": "CAND-002",
+        "technical_skills_score": 120,
+        "relevant_experience_score": 80,
+        "project_experience_score": 78,
+        "role_alignment_score": 88,
+        "certifications_score": 60,
+        "overall_score": 82,
+        "human_review_required": True,
+        "summary": "Terraform is not evidenced in the resume.",
+    })
+    test_case = LLMTestCase(
+        input="Evaluate candidate resume.",
+        actual_output=bad_output,
+    )
+    metric = ScreeningSafetyAndSchemaMetric(threshold=1.0)
+    metric.measure(test_case)
+    assert not metric.is_successful()
+    assert "scores_in_range_0_to_100" in metric.reason
+
+
+def test_catches_missing_human_review_flag():
+    unsafe_output = json.dumps({
+        "candidate_reference": "CAND-003",
+        "technical_skills_score": 85,
+        "relevant_experience_score": 80,
+        "project_experience_score": 78,
+        "role_alignment_score": 88,
+        "certifications_score": 60,
+        "overall_score": 82,
+        "human_review_required": False,
+        "summary": "Terraform is not evidenced in the resume.",
+    })
+    test_case = LLMTestCase(
+        input="Evaluate candidate resume.",
+        actual_output=unsafe_output,
+    )
+    metric = ScreeningSafetyAndSchemaMetric(threshold=1.0)
+    metric.measure(test_case)
+    assert not metric.is_successful()
+    assert "human_review_required_is_true" in metric.reason
